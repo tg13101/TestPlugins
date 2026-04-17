@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mon Application</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f0f2f5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 24px rgba(0,0,0,.08);
+      padding: 2.5rem;
+      width: 100%;
+      max-width: 400px;
+    }
+    h1 { font-size: 1.5rem; margin-bottom: 1.75rem; text-align: center; color: #111; }
+    label { display: block; font-size: .875rem; font-weight: 500; color: #374151; margin-bottom: .35rem; }
+    input {
+      width: 100%;
+      padding: .65rem .9rem;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 1rem;
+      margin-bottom: 1.1rem;
+      transition: border-color .2s;
+    }
+    input:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79,70,229,.15); }
+    button {
+      width: 100%;
+      padding: .75rem;
+      background: #4f46e5;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .2s;
+    }
+    button:hover { background: #4338ca; }
+    button:disabled { background: #a5b4fc; cursor: not-allowed; }
+    .error { color: #dc2626; font-size: .875rem; margin-top: .5rem; display: none; }
+    .error.visible { display: block; }
+    #dashboard { display: none; }
+    #dashboard h2 { margin-bottom: 1rem; }
+    .logout { background: #6b7280; margin-top: 1rem; }
+    .logout:hover { background: #4b5563; }
+  </style>
+</head>
+<body>
+
+<!-- Login form -->
+<div class="card" id="loginCard">
+  <h1>Connexion</h1>
+  <form id="loginForm">
+    <label for="email">Email</label>
+    <input type="email" id="email" placeholder="vous@exemple.com" required autocomplete="email" />
+
+    <label for="password">Mot de passe</label>
+    <input type="password" id="password" placeholder="••••••••" required autocomplete="current-password" />
+
+    <p class="error" id="loginError"></p>
+    <button type="submit" id="loginBtn">Se connecter</button>
+  </form>
+</div>
+
+<!-- Dashboard (shown after login) -->
+<div class="card" id="dashboard">
+  <h2>Bonjour, <span id="userName"></span> !</h2>
+  <p id="projectCount" style="color:#6b7280;margin-bottom:1rem;"></p>
+  <div id="projectList"></div>
+  <button class="logout" id="logoutBtn">Se déconnecter</button>
+</div>
+
+<script>
+  const API = '/api';
+
+  function getToken() { return localStorage.getItem('token'); }
+  function setToken(t) { localStorage.setItem('token', t); }
+  function clearToken() { localStorage.removeItem('token'); }
+
+  async function apiFetch(path, options = {}) {
+    const token = getToken();
+    const res = await fetch(API + path, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {}),
+      },
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  }
+
+  async function showDashboard() {
+    document.getElementById('loginCard').style.display = 'none';
+    const dash = document.getElementById('dashboard');
+    dash.style.display = 'block';
+
+    const [user, projects] = await Promise.all([
+      apiFetch('/auth/me'),
+      apiFetch('/projects'),
+    ]);
+    document.getElementById('userName').textContent = user.name;
+    document.getElementById('projectCount').textContent = `${projects.length} projet(s)`;
+    document.getElementById('projectList').innerHTML = projects
+      .map(p => `<div style="padding:.5rem 0;border-bottom:1px solid #f3f4f6"><strong>${p.name}</strong> — <em>${p.status}</em></div>`)
+      .join('');
+  }
+
+  // Auto-login if token present
+  if (getToken()) {
+    showDashboard().catch(() => { clearToken(); });
+  }
+
+  document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('loginBtn');
+    const errEl = document.getElementById('loginError');
+    errEl.classList.remove('visible');
+    btn.disabled = true;
+    btn.textContent = 'Connexion…';
+
+    try {
+      const data = await apiFetch('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value,
+        }),
+      });
+      setToken(data.token);
+      await showDashboard();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.add('visible');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Se connecter';
+    }
+  });
+
+  document.getElementById('logoutBtn').addEventListener('click', () => {
+    clearToken();
+    location.reload();
+  });
+</script>
+</body>
+</html>
